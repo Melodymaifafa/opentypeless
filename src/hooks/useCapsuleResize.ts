@@ -39,18 +39,20 @@ function getSizeForState(
   if (contextMenuOpen) return { width: 220, height: 220 }
   if (hasError) return { width: 200, height: 36 }
   if (expanded) return { width: 220, height: 90 }
+  // Sizing tuned toward the voice-to-text overlay proportions: a compact
+  // wide-pill idle (a resting bar, not a circle) and a slim active pill.
   switch (state) {
     case 'idle':
-      return { width: 36, height: 36 }
+      return { width: 48, height: 24 }
     case 'recording':
-      return { width: 200, height: 36 }
+      return { width: 180, height: 32 }
     case 'transcribing':
     case 'polishing':
-      return { width: 220, height: 36 }
+      return { width: 210, height: 32 }
     case 'outputting':
-      return { width: 120, height: 36 }
+      return { width: 116, height: 32 }
     default:
-      return { width: 36, height: 36 }
+      return { width: 48, height: 24 }
   }
 }
 

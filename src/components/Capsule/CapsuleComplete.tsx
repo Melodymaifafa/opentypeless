@@ -19,13 +19,21 @@ export function CapsuleComplete() {
   }, [resetRecording, setPipelineState])
 
   return (
-    <motion.div className="relative z-10 flex items-center gap-1.5 h-9 px-3">
+    <motion.div className="relative z-10 flex items-center gap-1.5 h-8 px-3">
+      {/* Finished badge ported from voice-to-text: a green disc with a
+          clean white check (replaces the bare grey check icon). */}
       <motion.div
+        className="flex items-center justify-center rounded-full"
+        style={{
+          width: 19,
+          height: 19,
+          background: 'linear-gradient(180deg, #3fd178 0%, #2bcf6f 100%)',
+        }}
         initial={{ scale: 0, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={spring.smooth}
       >
-        <Check size={14} className="text-white" />
+        <Check size={12} strokeWidth={3} className="text-white" />
       </motion.div>
       <span className="text-[11px] text-white font-medium">{t('capsule.done')}</span>
     </motion.div>

@@ -17,7 +17,7 @@ export function CapsulePolishing() {
   }
 
   return (
-    <motion.div className="relative z-10 flex items-center gap-2 h-9 px-3">
+    <motion.div className="relative z-10 flex items-center gap-2 h-8 px-3">
       {/* Dot pulse animation */}
       <div className="flex items-center gap-[3px] flex-shrink-0">
         {[0, 1, 2].map((i) => (
