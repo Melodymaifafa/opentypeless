@@ -4,11 +4,13 @@ import { isMacPlatform, useAppStore } from '../../stores/appStore'
 import type { HotkeyMode, OutputMode } from '../../stores/appStore'
 import {
   updateHotkey,
+  updateTranslateHotkey,
   pauseHotkey,
   resumeHotkey,
   checkAccessibilityPermission,
   requestAccessibilityPermission,
 } from '../../lib/tauri'
+import type { HotkeyTranslateIntent } from '../../stores/appStore'
 import { SegmentedControl } from './shared/SegmentedControl'
 import { Toggle } from './shared/Toggle'
 
@@ -43,9 +45,16 @@ const STANDALONE_KEYS = new Set([
   'F12',
 ])
 
-function HotkeyRecorder() {
-  const config = useAppStore((s) => s.config)
-  const updateConfig = useAppStore((s) => s.updateConfig)
+interface HotkeyRecorderProps {
+  /// Current combo to display when not recording. Empty string shows a placeholder.
+  value: string
+  /// Placeholder shown when `value` is empty (e.g. "not set").
+  emptyLabel?: string
+  /// Persist the captured combo (calls the right Tauri command). Resolves on success.
+  onConfirm: (hotkey: string) => Promise<void>
+}
+
+function HotkeyRecorder({ value, emptyLabel, onConfirm }: HotkeyRecorderProps) {
   const { t } = useTranslation()
   const isMac = isMacPlatform()
   const [recording, setRecording] = useState(false)
@@ -59,9 +68,8 @@ function HotkeyRecorder() {
       setRecording(false)
       setError(null)
       setModifierHint(null)
-      updateHotkey(hotkey)
+      onConfirm(hotkey)
         .then(() => {
-          updateConfig({ hotkey })
           setPending(null)
         })
         .catch((e) => {
@@ -70,7 +78,7 @@ function HotkeyRecorder() {
           resumeHotkey().catch(() => {})
         })
     },
-    [updateConfig],
+    [onConfirm],
   )
 
   const handleKeyDown = useCallback(
@@ -176,7 +184,9 @@ function HotkeyRecorder() {
             : 'bg-bg-secondary border-transparent text-text-primary hover:border-border'
         }`}
       >
-        {recording ? pending || modifierHint || t('settings.pressKeyCombination') : config.hotkey}
+        {recording
+          ? pending || modifierHint || t('settings.pressKeyCombination')
+          : value || emptyLabel || t('settings.pressKeyCombination')}
       </button>
       {recording && pending && (
         <p className="text-[11px] text-text-tertiary mt-1.5">{t('settings.clickToConfirm')}</p>
@@ -208,11 +218,97 @@ export function GeneralPane() {
     setA11yTrusted(trusted)
   }, [])
 
+  // Primary hotkey: persist combo, intent is controlled separately below.
+  const confirmPrimary = useCallback(
+    async (hotkey: string) => {
+      await updateHotkey(hotkey)
+      updateConfig({ hotkey })
+    },
+    [updateConfig],
+  )
+
+  // Secondary (translate-mode) hotkey: persist combo together with the current
+  // primary intent so the backend re-registers both keys.
+  const confirmSecondary = useCallback(
+    async (hotkey: string) => {
+      await updateTranslateHotkey(hotkey, config.hotkey_translate_intent)
+      updateConfig({ hotkey_secondary: hotkey })
+    },
+    [updateConfig, config.hotkey_translate_intent],
+  )
+
+  // Change the primary key's translate intent (and re-register both keys).
+  const changeIntent = useCallback(
+    (intent: HotkeyTranslateIntent) => {
+      updateTranslateHotkey(config.hotkey_secondary, intent)
+        .then(() => updateConfig({ hotkey_translate_intent: intent }))
+        .catch(() => {})
+    },
+    [updateConfig, config.hotkey_secondary],
+  )
+
+  // Clear the second hotkey (revert to a single key following the global toggle).
+  const clearSecondary = useCallback(() => {
+    updateTranslateHotkey('', config.hotkey_translate_intent)
+      .then(() => updateConfig({ hotkey_secondary: '' }))
+      .catch(() => {})
+  }, [updateConfig, config.hotkey_translate_intent])
+
   return (
     <div className="space-y-6">
       <Section title={t('settings.hotkey')}>
-        <HotkeyRecorder />
+        <label className="text-[12px] text-text-secondary mb-1.5 block">
+          {t('settings.primaryHotkey', 'Primary hotkey')}
+        </label>
+        <HotkeyRecorder value={config.hotkey} onConfirm={confirmPrimary} />
+
         <div className="mt-3">
+          <label className="text-[12px] text-text-secondary mb-1.5 block">
+            {t('settings.primaryHotkeyIntent', 'Primary key mode')}
+          </label>
+          <SegmentedControl
+            options={[
+              { value: 'global', label: t('settings.intentFollowToggle', 'Follow toggle') },
+              { value: 'translate', label: t('settings.intentTranslate', 'Translate') },
+              { value: 'transcribe', label: t('settings.intentTranscribe', 'Transcribe') },
+            ]}
+            value={config.hotkey_translate_intent}
+            onChange={(v) => changeIntent(v as HotkeyTranslateIntent)}
+          />
+          <p className="text-[11px] text-text-tertiary mt-1.5">
+            {t(
+              'settings.primaryHotkeyIntentDesc',
+              'A forced mode overrides the global translate toggle for this key.',
+            )}
+          </p>
+        </div>
+
+        <div className="mt-4">
+          <label className="text-[12px] text-text-secondary mb-1.5 block">
+            {t('settings.translateHotkey', 'Translate hotkey (optional)')}
+          </label>
+          <HotkeyRecorder
+            value={config.hotkey_secondary}
+            emptyLabel={t('settings.notSet', 'Not set')}
+            onConfirm={confirmSecondary}
+          />
+          <p className="text-[11px] text-text-tertiary mt-1.5">
+            {t(
+              'settings.translateHotkeyDesc',
+              'This key always forces the opposite mode of the primary key, so one key translates and the other only transcribes.',
+            )}
+          </p>
+          {config.hotkey_secondary && (
+            <button
+              onClick={clearSecondary}
+              className="text-[11px] text-text-tertiary hover:text-text-secondary mt-1.5 bg-transparent border-none cursor-pointer p-0 underline"
+            >
+              {t('settings.clearTranslateHotkey', 'Clear second hotkey')}
+            </button>
+          )}
+        </div>
+
+        <div className="mt-4">
           <SegmentedControl
             options={[
               { value: 'hold', label: t('settings.holdToTalk') },

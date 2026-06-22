@@ -22,7 +22,17 @@ pub struct AppConfig {
     pub polish_enabled: bool,
     pub translate_enabled: bool,
     pub target_lang: String,
+    /// Primary hotkey. Its translate intent is decided by `hotkey_translate_intent`
+    /// (defaults to "global" = follow the global translate toggle).
     pub hotkey: String,
+    /// Optional second hotkey. When set, pressing it forces the opposite translate
+    /// intent of the primary key, so the two keys map to translate vs pure transcribe.
+    pub hotkey_secondary: String,
+    /// Translate intent carried by the PRIMARY hotkey:
+    /// "global" = follow the global translate toggle (default, back-compat),
+    /// "translate" = always translate, "transcribe" = never translate.
+    /// The secondary hotkey always carries the opposite forced intent.
+    pub hotkey_translate_intent: String,
     pub hotkey_mode: String,
     pub output_mode: String,
     pub selected_text_enabled: bool,
@@ -56,6 +66,8 @@ impl Default for AppConfig {
             hotkey: "Option+/".to_string(),
             #[cfg(not(target_os = "macos"))]
             hotkey: "Ctrl+/".to_string(),
+            hotkey_secondary: String::new(),
+            hotkey_translate_intent: "global".to_string(),
             hotkey_mode: "hold".to_string(),
             output_mode: "keyboard".to_string(),
             selected_text_enabled: false,
@@ -95,6 +107,52 @@ impl AppConfig {
         }
         config.normalize_platform_hotkey();
         Ok(config)
+    }
+}
+
+/// Per-keypress translate intent. Resolved into an effective translate flag
+/// against the global toggle in the pipeline (see `resolve_translate`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranslateIntent {
+    /// Follow the global `translate_enabled` toggle.
+    Global,
+    /// Force translation on, regardless of the global toggle.
+    ForceTranslate,
+    /// Force pure transcription (no translation), regardless of the global toggle.
+    ForceTranscribe,
+}
+
+impl TranslateIntent {
+    /// Parse the stored intent string for the PRIMARY hotkey.
+    /// Unknown values fall back to `Global` (back-compat with single-key setups).
+    pub fn from_primary_str(s: &str) -> Self {
+        match s {
+            "translate" => Self::ForceTranslate,
+            "transcribe" => Self::ForceTranscribe,
+            _ => Self::Global,
+        }
+    }
+
+    /// The intent carried by the SECONDARY hotkey, given the primary's intent.
+    /// The two keys are always opposites so one key = translate, the other = transcribe.
+    /// When the primary follows the global toggle, the secondary forces transcribe
+    /// (the primary is then treated as the translate key).
+    pub fn opposite_for_secondary(primary: Self) -> Self {
+        match primary {
+            Self::ForceTranslate => Self::ForceTranscribe,
+            Self::ForceTranscribe => Self::ForceTranslate,
+            Self::Global => Self::ForceTranscribe,
+        }
+    }
+
+    /// Resolve the effective "should translate" flag: a forced intent overrides
+    /// the global toggle; `Global` defers to it.
+    pub fn resolve_translate(self, global_translate_enabled: bool) -> bool {
+        match self {
+            Self::ForceTranslate => true,
+            Self::ForceTranscribe => false,
+            Self::Global => global_translate_enabled,
+        }
     }
 }
 
@@ -370,6 +428,67 @@ mod tests {
         let config = AppConfig::from_stored_value(value).unwrap();
 
         assert!(config.capsule_auto_hide);
+    }
+
+    #[test]
+    fn translate_intent_force_overrides_global_toggle() {
+        // Forced intent wins regardless of the global toggle value.
+        assert!(TranslateIntent::ForceTranslate.resolve_translate(false));
+        assert!(TranslateIntent::ForceTranslate.resolve_translate(true));
+        assert!(!TranslateIntent::ForceTranscribe.resolve_translate(true));
+        assert!(!TranslateIntent::ForceTranscribe.resolve_translate(false));
+    }
+
+    #[test]
+    fn translate_intent_global_follows_toggle() {
+        assert!(TranslateIntent::Global.resolve_translate(true));
+        assert!(!TranslateIntent::Global.resolve_translate(false));
+    }
+
+    #[test]
+    fn translate_intent_secondary_is_opposite() {
+        assert_eq!(
+            TranslateIntent::opposite_for_secondary(TranslateIntent::ForceTranslate),
+            TranslateIntent::ForceTranscribe
+        );
+        assert_eq!(
+            TranslateIntent::opposite_for_secondary(TranslateIntent::ForceTranscribe),
+            TranslateIntent::ForceTranslate
+        );
+        // Primary follows global → primary acts as translate key, secondary forces transcribe.
+        assert_eq!(
+            TranslateIntent::opposite_for_secondary(TranslateIntent::Global),
+            TranslateIntent::ForceTranscribe
+        );
+    }
+
+    #[test]
+    fn translate_intent_parses_primary_string() {
+        assert_eq!(
+            TranslateIntent::from_primary_str("translate"),
+            TranslateIntent::ForceTranslate
+        );
+        assert_eq!(
+            TranslateIntent::from_primary_str("transcribe"),
+            TranslateIntent::ForceTranscribe
+        );
+        assert_eq!(
+            TranslateIntent::from_primary_str("global"),
+            TranslateIntent::Global
+        );
+        // Unknown / legacy values fall back to Global.
+        assert_eq!(
+            TranslateIntent::from_primary_str(""),
+            TranslateIntent::Global
+        );
+    }
+
+    #[test]
+    fn app_config_defaults_secondary_hotkey_empty_and_global_intent() {
+        let value = serde_json::json!({ "hotkey": "Option+/" });
+        let config = AppConfig::from_stored_value(value).unwrap();
+        assert_eq!(config.hotkey_secondary, "");
+        assert_eq!(config.hotkey_translate_intent, "global");
     }
 
     #[cfg(target_os = "macos")]

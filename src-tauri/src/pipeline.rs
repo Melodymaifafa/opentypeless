@@ -223,6 +223,9 @@ pub struct PipelineHandle {
     preloaded_dictionary: Arc<Mutex<Option<Vec<String>>>>,
     preloaded_selected_text: Arc<Mutex<Option<String>>>,
     recording_start: Arc<Mutex<Option<std::time::Instant>>>,
+    /// Translate intent for the current recording, set by the hotkey that started it.
+    /// A forced intent overrides the global `translate_enabled` toggle in polish.
+    translate_intent: Arc<Mutex<storage::TranslateIntent>>,
     shared_client: reqwest::Client,
     /// Serializes start()/stop() so that stop() waits for start() to finish
     /// its setup before reading shared state (preloaded_config, audio_handle, etc.).
@@ -248,6 +251,7 @@ impl PipelineHandle {
             preloaded_dictionary: Arc::new(Mutex::new(None)),
             preloaded_selected_text: Arc::new(Mutex::new(None)),
             recording_start: Arc::new(Mutex::new(None)),
+            translate_intent: Arc::new(Mutex::new(storage::TranslateIntent::Global)),
             shared_client,
             pipeline_lock: tokio::sync::Mutex::new(()),
         }
@@ -373,7 +377,17 @@ impl PipelineHandle {
             .unwrap_or_default()
     }
 
+    /// Start recording following the global translate toggle (no per-key override).
+    /// Used by the tray "record" action and the plain `start_recording` command.
     pub async fn start(&self) -> Result<()> {
+        self.start_with_intent(storage::TranslateIntent::Global)
+            .await
+    }
+
+    /// Start recording with an explicit translate intent. A forced intent
+    /// (`ForceTranslate` / `ForceTranscribe`) overrides the global toggle when
+    /// the captured text is polished; `Global` defers to the toggle.
+    pub async fn start_with_intent(&self, intent: storage::TranslateIntent) -> Result<()> {
         // Hold pipeline_lock for the entire setup so stop() cannot read
         // partially-initialised state (preloaded_config, audio_handle, etc.).
         let _guard = self.pipeline_lock.lock().await;
@@ -394,6 +408,13 @@ impl PipelineHandle {
         {
             return Ok(());
         }
+
+        // CAS won — this call owns the recording session. Record its translate
+        // intent now so a losing call (already recording) can't clobber it.
+        *self
+            .translate_intent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = intent;
         let _ = self
             .app_handle
             .emit("pipeline:state", PipelineState::Recording);
@@ -1124,11 +1145,25 @@ impl PipelineHandle {
             let _ = app_handle.emit("llm:chunk", chunk);
         });
 
+        // Resolve translate: the hotkey intent for this session overrides the
+        // global translate toggle. `Global` intent defers to config.translate_enabled.
+        let intent = *self
+            .translate_intent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let translate_enabled = intent.resolve_translate(config.translate_enabled);
+        tracing::info!(
+            "Translate resolution: intent={:?}, global_toggle={}, effective={}",
+            intent,
+            config.translate_enabled,
+            translate_enabled
+        );
+
         let req = PolishRequest {
             raw_text: raw_text.to_string(),
             app_type: app_ctx.app_type,
             dictionary: dictionary_words,
-            translate_enabled: config.translate_enabled,
+            translate_enabled,
             target_lang: config.target_lang.clone(),
             selected_text,
         };

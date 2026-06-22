@@ -36,6 +36,59 @@ pub fn api_base_url() -> String {
 /// Updated whenever config is saved.
 pub struct HotkeyModeCache(pub Arc<Mutex<String>>);
 
+/// Cached parsed shortcuts and their translate intents, so the global-shortcut
+/// handler can resolve "which key fired → translate or transcribe" without
+/// loading config on every keypress. Primary is always set when a hotkey is
+/// registered; secondary is set only when a second hotkey is configured.
+#[derive(Default, Clone)]
+pub struct HotkeyIntents {
+    pub primary: Option<(tauri_plugin_global_shortcut::Shortcut, storage::TranslateIntent)>,
+    pub secondary: Option<(tauri_plugin_global_shortcut::Shortcut, storage::TranslateIntent)>,
+}
+
+pub struct HotkeyIntentCache(pub Arc<Mutex<HotkeyIntents>>);
+
+/// Compute the primary/secondary shortcuts and their intents from config, and
+/// register them with the global-shortcut plugin. Centralises the registration
+/// logic shared by startup and the `update_hotkey` command. Returns the
+/// `HotkeyIntents` so the caller can refresh the cache.
+pub fn register_hotkeys_from_config(
+    app: &tauri::AppHandle,
+    config: &storage::AppConfig,
+) -> HotkeyIntents {
+    let primary_intent = storage::TranslateIntent::from_primary_str(&config.hotkey_translate_intent);
+    let secondary_intent = storage::TranslateIntent::opposite_for_secondary(primary_intent);
+
+    let primary_shortcut = parse_hotkey(&config.hotkey).unwrap_or_else(default_shortcut);
+    let secondary_shortcut = if config.hotkey_secondary.trim().is_empty() {
+        None
+    } else {
+        parse_hotkey(&config.hotkey_secondary)
+    };
+
+    // Clean slate, then register whatever is configured.
+    let _ = app.global_shortcut().unregister_all();
+    if let Err(e) = app.global_shortcut().register(primary_shortcut) {
+        tracing::warn!(
+            "Failed to register primary shortcut '{}' (may be occupied): {e}",
+            config.hotkey
+        );
+    }
+    if let Some(sc) = secondary_shortcut {
+        if let Err(e) = app.global_shortcut().register(sc) {
+            tracing::warn!(
+                "Failed to register secondary shortcut '{}' (may be occupied): {e}",
+                config.hotkey_secondary
+            );
+        }
+    }
+
+    HotkeyIntents {
+        primary: Some((primary_shortcut, primary_intent)),
+        secondary: secondary_shortcut.map(|sc| (sc, secondary_intent)),
+    }
+}
+
 /// Cached close_to_tray setting to avoid blocking I/O in the window close handler.
 pub struct CloseToTrayCache(pub Arc<Mutex<bool>>);
 
@@ -173,8 +226,6 @@ pub fn run() {
             // Load initial config to get hotkey
             let initial_config =
                 tauri::async_runtime::block_on(config_manager.load()).unwrap_or_default();
-            let shortcut =
-                parse_hotkey(&initial_config.hotkey).unwrap_or_else(hotkey::default_shortcut);
 
             app.manage(config_manager);
             app.manage(history_store);
@@ -183,6 +234,9 @@ pub fn run() {
             app.manage(pipeline_handle);
             app.manage(HotkeyModeCache(Arc::new(Mutex::new(
                 initial_config.hotkey_mode.clone(),
+            ))));
+            app.manage(HotkeyIntentCache(Arc::new(Mutex::new(
+                HotkeyIntents::default(),
             ))));
             app.manage(CloseToTrayCache(Arc::new(Mutex::new(
                 initial_config.close_to_tray,
@@ -201,18 +255,17 @@ pub fn run() {
                 }
             }
 
-            // Register global shortcut from config
+            // Register global shortcut(s) from config. The handler must be
+            // installed before any register() call.
             let handler = hotkey::build_shortcut_handler(app_handle.clone());
             app.handle().plugin(
                 tauri_plugin_global_shortcut::Builder::new()
                     .with_handler(handler)
                     .build(),
             )?;
-            if let Err(e) = app.global_shortcut().register(shortcut) {
-                tracing::warn!(
-                    "Failed to register shortcut '{}' (may be occupied): {e}",
-                    initial_config.hotkey
-                );
+            let intents = register_hotkeys_from_config(&app_handle, &initial_config);
+            if let Some(cache) = app.try_state::<HotkeyIntentCache>() {
+                *cache.0.lock().unwrap_or_else(|e| e.into_inner()) = intents;
             }
 
             // System tray
@@ -440,6 +493,7 @@ pub fn run() {
             commands::dictionary::add_dictionary_entry,
             commands::dictionary::remove_dictionary_entry,
             commands::misc::update_hotkey,
+            commands::misc::update_translate_hotkey,
             commands::misc::pause_hotkey,
             commands::misc::resume_hotkey,
             commands::misc::refresh_tray_labels,

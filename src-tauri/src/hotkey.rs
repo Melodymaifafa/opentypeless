@@ -1,5 +1,7 @@
 use crate::pipeline;
 use crate::storage;
+use crate::storage::TranslateIntent;
+use crate::HotkeyIntentCache;
 use crate::HotkeyModeCache;
 use tauri::Emitter;
 use tauri::Manager;
@@ -26,8 +28,10 @@ pub fn build_shortcut_handler(
        + Send
        + Sync
        + 'static {
-    move |_app, _shortcut, event| {
+    move |_app, shortcut, event| {
         let handle = app_handle.clone();
+        // Which of the two configured hotkeys fired determines the translate intent.
+        let intent = intent_for_shortcut(&handle, shortcut);
         match event.state {
             ShortcutState::Pressed => {
                 let hotkey_mode = handle
@@ -41,7 +45,7 @@ pub fn build_shortcut_handler(
 
                     if hotkey_mode == "toggle" {
                         if pipeline.current_state() == pipeline::PipelineState::Idle {
-                            if let Err(e) = pipeline.start().await {
+                            if let Err(e) = pipeline.start_with_intent(intent).await {
                                 tracing::error!("Failed to start recording: {}", e);
                                 let _ = handle.emit("pipeline:error", e.to_string());
                             }
@@ -49,7 +53,7 @@ pub fn build_shortcut_handler(
                             tracing::error!("Failed to stop recording: {}", e);
                             let _ = handle.emit("pipeline:error", e.to_string());
                         }
-                    } else if let Err(e) = pipeline.start().await {
+                    } else if let Err(e) = pipeline.start_with_intent(intent).await {
                         tracing::error!("Failed to start recording: {}", e);
                         let _ = handle.emit("pipeline:error", e.to_string());
                     }
@@ -74,6 +78,34 @@ pub fn build_shortcut_handler(
             }
         }
     }
+}
+
+/// Resolve the translate intent for the shortcut that fired by matching it
+/// against the cached primary/secondary shortcuts. Falls back to the primary
+/// intent if the cache is empty or the shortcut matches neither (e.g. a stale
+/// registration), so behaviour degrades to the single-key case.
+fn intent_for_shortcut(handle: &tauri::AppHandle, shortcut: &Shortcut) -> TranslateIntent {
+    let cache = handle.state::<HotkeyIntentCache>();
+    let guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    resolve_intent(guard.primary, guard.secondary, shortcut)
+}
+
+/// Pure intent resolution: if the fired shortcut matches the secondary key, use
+/// its intent; otherwise fall back to the primary intent (covers the primary key
+/// and any stale/unknown shortcut). Defaults to `Global` when nothing is set.
+fn resolve_intent(
+    primary: Option<(Shortcut, TranslateIntent)>,
+    secondary: Option<(Shortcut, TranslateIntent)>,
+    fired: &Shortcut,
+) -> TranslateIntent {
+    if let Some((sc, intent)) = secondary {
+        if sc == *fired {
+            return intent;
+        }
+    }
+    primary
+        .map(|(_, intent)| intent)
+        .unwrap_or(TranslateIntent::Global)
 }
 
 pub fn parse_hotkey(s: &str) -> Option<Shortcut> {
@@ -267,6 +299,48 @@ mod tests {
         let s = parse_hotkey("Ctrl+9");
         assert!(s.is_some());
         assert_eq!(s.unwrap().key, Code::Digit9);
+    }
+
+    #[test]
+    fn test_resolve_intent_secondary_match_wins() {
+        let primary = parse_hotkey("Option+/").unwrap();
+        let secondary = parse_hotkey("Option+.").unwrap();
+        let intent = resolve_intent(
+            Some((primary, TranslateIntent::ForceTranscribe)),
+            Some((secondary, TranslateIntent::ForceTranslate)),
+            &secondary,
+        );
+        assert_eq!(intent, TranslateIntent::ForceTranslate);
+    }
+
+    #[test]
+    fn test_resolve_intent_primary_match_uses_primary_intent() {
+        let primary = parse_hotkey("Option+/").unwrap();
+        let secondary = parse_hotkey("Option+.").unwrap();
+        let intent = resolve_intent(
+            Some((primary, TranslateIntent::ForceTranscribe)),
+            Some((secondary, TranslateIntent::ForceTranslate)),
+            &primary,
+        );
+        assert_eq!(intent, TranslateIntent::ForceTranscribe);
+    }
+
+    #[test]
+    fn test_resolve_intent_no_secondary_falls_back_to_primary() {
+        let primary = parse_hotkey("Option+/").unwrap();
+        let intent = resolve_intent(
+            Some((primary, TranslateIntent::Global)),
+            None,
+            &primary,
+        );
+        assert_eq!(intent, TranslateIntent::Global);
+    }
+
+    #[test]
+    fn test_resolve_intent_empty_cache_defaults_global() {
+        let fired = parse_hotkey("Option+/").unwrap();
+        let intent = resolve_intent(None, None, &fired);
+        assert_eq!(intent, TranslateIntent::Global);
     }
 
     #[test]

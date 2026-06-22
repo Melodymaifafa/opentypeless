@@ -26,6 +26,10 @@ export type LlmProvider =
   | 'cloud'
 export type OutputMode = 'keyboard' | 'clipboard'
 export type HotkeyMode = 'hold' | 'toggle'
+// Translate intent carried by the PRIMARY hotkey. 'global' follows the global
+// translate toggle; 'translate' / 'transcribe' force that mode. The secondary
+// hotkey always carries the opposite forced intent.
+export type HotkeyTranslateIntent = 'global' | 'translate' | 'transcribe'
 export type Theme = 'light' | 'dark' | 'system'
 
 export interface HistoryEntry {
@@ -61,6 +65,8 @@ export interface AppConfig {
   translate_enabled: boolean
   target_lang: string
   hotkey: string
+  hotkey_secondary: string
+  hotkey_translate_intent: HotkeyTranslateIntent
   hotkey_mode: HotkeyMode
   output_mode: OutputMode
   selected_text_enabled: boolean
@@ -179,6 +185,8 @@ const defaultConfig: AppConfig = {
   translate_enabled: false,
   target_lang: 'en',
   hotkey: isMacPlatform() ? 'Option+/' : 'Ctrl+/',
+  hotkey_secondary: '',
+  hotkey_translate_intent: 'global',
   hotkey_mode: 'hold',
   output_mode: 'keyboard',
   selected_text_enabled: false,

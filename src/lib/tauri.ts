@@ -85,6 +85,15 @@ export async function updateHotkey(hotkey: string): Promise<void> {
   return invoke('update_hotkey', { hotkey })
 }
 
+// Second (translate-mode) hotkey + the primary key's translate intent.
+// An empty hotkeySecondary disables the second key.
+export async function updateTranslateHotkey(
+  hotkeySecondary: string,
+  hotkeyTranslateIntent: string,
+): Promise<void> {
+  return invoke('update_translate_hotkey', { hotkeySecondary, hotkeyTranslateIntent })
+}
+
 export async function pauseHotkey(): Promise<void> {
   return invoke('pause_hotkey')
 }
