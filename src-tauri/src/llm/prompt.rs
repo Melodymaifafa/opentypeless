@@ -115,13 +115,20 @@ pub fn build_system_prompt(
         };
         if has_selected_text {
             prompt.push_str(&format!(
-                "\n\nAFTER applying the user's instruction to the selected text, translate the final result into {}. Output ONLY the translated text.",
-                lang_name
+                "\n\n=== TRANSLATION MODE (HIGHEST PRIORITY — OVERRIDES RULE 5) ===\n\
+                After applying the user's instruction to the selected text, translate the ENTIRE result into {lang}.\n\
+                This OVERRIDES the \"preserve the user's language\" rule above: the final output MUST be written in {lang} ONLY.\n\
+                Output ONLY the {lang} translation. Do NOT include the original-language text. Do NOT show the source and translation together (no \"original / translation\", no parentheses with the original, no second copy in another language). Return a single {lang} version and nothing else.",
+                lang = lang_name
             ));
         } else {
             prompt.push_str(&format!(
-                "\n\nAFTER cleaning the text, translate the entire result into {}. Output ONLY the translated text.",
-                lang_name
+                "\n\n=== TRANSLATION MODE (HIGHEST PRIORITY — OVERRIDES RULE 5) ===\n\
+                After cleaning the text, translate the ENTIRE result into {lang}.\n\
+                This OVERRIDES the \"preserve the user's language\" rule above: the final output MUST be written in {lang} ONLY.\n\
+                Output ONLY the {lang} translation. Do NOT include the original-language text. Do NOT show the source and translation together (no \"original / translation\", no parentheses with the original, no second copy in another language). Return a single {lang} version and nothing else.\n\
+                Example: if the user speaks Chinese and the target is English, output only the English sentence — never the Chinese sentence followed by its English translation.",
+                lang = lang_name
             ));
         }
     }
@@ -137,32 +144,32 @@ mod tests {
     fn test_build_prompt_without_translation() {
         let prompt = build_system_prompt(AppType::General, &[], false, "", false);
         assert!(prompt.contains("voice-to-text assistant"));
-        assert!(!prompt.contains("AFTER cleaning"));
+        assert!(!prompt.contains("TRANSLATION MODE"));
     }
 
     #[test]
     fn test_build_prompt_with_translation_disabled() {
         let prompt = build_system_prompt(AppType::General, &[], false, "ja", false);
-        assert!(!prompt.contains("translate the entire result into Japanese"));
-        assert!(!prompt.contains("AFTER cleaning"));
+        assert!(!prompt.contains("translate the ENTIRE result into Japanese"));
+        assert!(!prompt.contains("TRANSLATION MODE"));
     }
 
     #[test]
     fn test_build_prompt_with_translation_enabled() {
         let prompt = build_system_prompt(AppType::General, &[], true, "ja", false);
-        assert!(prompt.contains("translate the entire result into Japanese"));
+        assert!(prompt.contains("translate the ENTIRE result into Japanese"));
     }
 
     #[test]
     fn test_build_prompt_with_empty_target_lang() {
         let prompt = build_system_prompt(AppType::General, &[], true, "", false);
-        assert!(!prompt.contains("AFTER cleaning"));
+        assert!(!prompt.contains("TRANSLATION MODE"));
     }
 
     #[test]
     fn test_build_prompt_with_whitespace_target_lang() {
         let prompt = build_system_prompt(AppType::General, &[], true, "   ", false);
-        assert!(!prompt.contains("AFTER cleaning"));
+        assert!(!prompt.contains("TRANSLATION MODE"));
     }
 
     #[test]
@@ -203,7 +210,7 @@ mod tests {
     #[test]
     fn test_build_prompt_unknown_language_passthrough() {
         let prompt = build_system_prompt(AppType::General, &[], true, "sv", false);
-        assert!(prompt.contains("translate the entire result into sv"));
+        assert!(prompt.contains("translate the ENTIRE result into sv"));
     }
 
     #[test]
@@ -226,7 +233,7 @@ mod tests {
         let prompt = build_system_prompt(AppType::Chat, &dict, true, "zh", false);
         assert!(prompt.contains("casual and concise"));
         assert!(prompt.contains("\"API\""));
-        assert!(prompt.contains("translate the entire result into Chinese"));
+        assert!(prompt.contains("translate the ENTIRE result into Chinese"));
     }
 
     #[test]
@@ -309,7 +316,7 @@ mod tests {
         assert!(prompt.contains("English"));
         // Selected text addon should come BEFORE translation
         let sel_pos = prompt.find("SELECTED TEXT MODE").unwrap();
-        let trans_pos = prompt.find("AFTER applying").unwrap();
+        let trans_pos = prompt.find("After applying").unwrap();
         assert!(
             sel_pos < trans_pos,
             "SELECTED TEXT MODE should appear before translation instruction"
@@ -319,7 +326,7 @@ mod tests {
     #[test]
     fn test_prompt_no_selected_text_translation_wording() {
         let prompt = build_system_prompt(AppType::General, &[], true, "zh", false);
-        assert!(prompt.contains("AFTER cleaning the text"));
+        assert!(prompt.contains("After cleaning the text"));
         assert!(!prompt.contains("applying the user's instruction"));
     }
 
@@ -404,13 +411,33 @@ mod tests {
     #[test]
     fn test_unknown_lang_only_alpha_passthrough() {
         let prompt = build_system_prompt(AppType::General, &[], true, "sv", false);
-        assert!(prompt.contains("translate the entire result into sv"));
+        assert!(prompt.contains("translate the ENTIRE result into sv"));
     }
 
     #[test]
     fn test_unknown_lang_pure_symbols_rejected() {
         // Pure symbols should cause translation to be skipped entirely
         let prompt = build_system_prompt(AppType::General, &[], true, "123.456", false);
-        assert!(!prompt.contains("AFTER cleaning"));
+        assert!(!prompt.contains("TRANSLATION MODE"));
+    }
+
+    #[test]
+    fn test_translation_overrides_preserve_language_and_forbids_original() {
+        // The fix for MEL-66: translate mode must override rule 5 ("Preserve the
+        // user's language") and explicitly forbid emitting the original text.
+        let prompt = build_system_prompt(AppType::General, &[], true, "en", false);
+        assert!(prompt.contains("TRANSLATION MODE"));
+        assert!(prompt.contains("OVERRIDES RULE 5"));
+        assert!(prompt.contains("MUST be written in English ONLY"));
+        assert!(prompt.contains("Do NOT include the original-language text"));
+        assert!(prompt.contains("Do NOT show the source and translation together"));
+    }
+
+    #[test]
+    fn test_translation_selected_text_forbids_original() {
+        let prompt = build_system_prompt(AppType::General, &[], true, "en", true);
+        assert!(prompt.contains("TRANSLATION MODE"));
+        assert!(prompt.contains("Do NOT include the original-language text"));
+        assert!(prompt.contains("MUST be written in English ONLY"));
     }
 }
