@@ -1,4 +1,10 @@
 import { create } from 'zustand'
+import type {
+  MeetingState as MeetingModeState,
+  MeetingSegmentEvent,
+  MeetingProgress,
+  MeetingSession,
+} from '../lib/meeting'
 
 export type PipelineState = 'idle' | 'recording' | 'transcribing' | 'polishing' | 'outputting'
 
@@ -104,6 +110,22 @@ interface AppState {
   // History
   history: HistoryEntry[]
   setHistory: (h: HistoryEntry[]) => void
+
+  // Meeting recording mode (live state, fed by `meeting:*` events)
+  meetingState: MeetingModeState
+  setMeetingState: (s: MeetingModeState) => void
+  meetingElapsedMs: number
+  setMeetingElapsedMs: (ms: number) => void
+  meetingSegments: MeetingSegmentEvent[]
+  upsertMeetingSegment: (seg: MeetingSegmentEvent) => void
+  meetingProgress: MeetingProgress | null
+  setMeetingProgress: (p: MeetingProgress | null) => void
+  meetingError: string | null
+  setMeetingError: (e: string | null) => void
+  resetMeetingLive: () => void
+  // Meeting history list (fetched via list_meetings)
+  meetings: MeetingSession[]
+  setMeetings: (m: MeetingSession[]) => void
 
   // Dictionary
   dictionary: DictionaryEntry[]
@@ -220,6 +242,34 @@ export const useAppStore = create<AppState>((set) => ({
 
   history: [],
   setHistory: (history) => set({ history }),
+
+  meetingState: 'idle',
+  setMeetingState: (meetingState) => set({ meetingState }),
+  meetingElapsedMs: 0,
+  setMeetingElapsedMs: (meetingElapsedMs) => set({ meetingElapsedMs }),
+  meetingSegments: [],
+  upsertMeetingSegment: (seg) =>
+    set((s) => {
+      const next = [...s.meetingSegments]
+      const i = next.findIndex((x) => x.index === seg.index)
+      if (i >= 0) next[i] = seg
+      else next.push(seg)
+      next.sort((a, b) => a.index - b.index)
+      return { meetingSegments: next }
+    }),
+  meetingProgress: null,
+  setMeetingProgress: (meetingProgress) => set({ meetingProgress }),
+  meetingError: null,
+  setMeetingError: (meetingError) => set({ meetingError }),
+  resetMeetingLive: () =>
+    set({
+      meetingElapsedMs: 0,
+      meetingSegments: [],
+      meetingProgress: null,
+      meetingError: null,
+    }),
+  meetings: [],
+  setMeetings: (meetings) => set({ meetings }),
 
   dictionary: [],
   setDictionary: (dictionary) => set({ dictionary }),

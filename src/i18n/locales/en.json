@@ -7,6 +7,7 @@
     "home": "Home",
     "settings": "Settings",
     "history": "History",
+    "meetings": "Meetings",
     "account": "Account",
     "upgrade": "Upgrade",
     "pro": "Pro",
@@ -315,6 +316,43 @@
     "failedToCopy": "Failed to copy to clipboard",
     "failedToClear": "Failed to clear history"
   },
+  "meeting": {
+    "title": "Meetings",
+    "historyTitle": "Past meetings",
+    "idleTitle": "Meeting recording",
+    "idleHint": "Record a long session — it auto-segments while recording, transcribes when you stop, and archives as raw text you can review and export.",
+    "startButton": "Start meeting",
+    "stopButton": "Stop & save",
+    "recording": "Recording",
+    "finalizing": "Finalizing",
+    "finalizingHint": "Transcribing the recorded segments. This can take a moment for a long meeting.",
+    "autoSegmentHint": "Auto-segments every {{minutes}} min",
+    "autoFinalizeHint": "Auto-stops after {{hours}} h",
+    "segmentsTranscribed": "{{done}}/{{total}} segments transcribed",
+    "transcribingProgress": "Transcribing {{done}}/{{total}} segments",
+    "noMeetings": "No meetings yet. Start one above.",
+    "refresh": "Refresh",
+    "delete": "Delete",
+    "deleteConfirm": "Delete this meeting? This cannot be undone.",
+    "copy": "Copy",
+    "copied": "Copied to clipboard",
+    "exportTxt": "Export .txt",
+    "exportMd": "Export .md",
+    "exported": "Exported",
+    "notFound": "Meeting not found.",
+    "emptyTranscript": "This meeting has no transcript.",
+    "failedToStart": "Failed to start meeting",
+    "failedToStop": "Failed to stop meeting",
+    "failedToLoad": "Failed to load meetings",
+    "failedToDelete": "Failed to delete meeting",
+    "failedToExport": "Failed to export meeting",
+    "failedToCopy": "Failed to copy to clipboard",
+    "status": {
+      "recording": "recording",
+      "finalizing": "finalizing",
+      "failed": "failed"
+    }
+  },
   "upgrade": {
     "title": "Upgrade to Pro",
     "subtitle": "300-800ms voice recognition + AI rewriting. 99 languages. No API key needed.",
@@ -403,7 +441,8 @@
   "common": {
     "save": "Save",
     "saving": "Saving...",
-    "connectionFail": "Connection failed"
+    "connectionFail": "Connection failed",
+    "close": "Close"
   },
   "providers": {
     "stt": {

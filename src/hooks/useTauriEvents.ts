@@ -5,6 +5,11 @@ import i18n from '../i18n'
 import { useAppStore } from '../stores/appStore'
 import type { AppConfig, PipelineState } from '../stores/appStore'
 import { getHistory } from '../lib/tauri'
+import type {
+  MeetingState as MeetingModeState,
+  MeetingSegmentEvent,
+  MeetingProgress,
+} from '../lib/meeting'
 import { toast } from '../components/Toast'
 import { capsuleErrorKeyFromPayload, type PipelineErrorPayload } from '../lib/capsuleError'
 
@@ -20,6 +25,10 @@ export function useTauriEvents() {
     setPipelineError,
     setAccessibilityTrusted,
     setHistory,
+    setMeetingState,
+    upsertMeetingSegment,
+    setMeetingProgress,
+    setMeetingError,
     applyPersistedConfigPatch,
   } = useAppStore()
 
@@ -74,6 +83,20 @@ export function useTauriEvents() {
       const message = t(`errors.${payload.code}`, { details: payload.details ?? '' })
       toast(message, 'info')
     })
+    // Meeting recording mode (MEL-75 core emits these; payloads mirror adapters.rs)
+    addListener<MeetingModeState>('meeting:state', (state) => {
+      setMeetingState(state)
+      if (state === 'recording') {
+        setMeetingError(null)
+      }
+    })
+    addListener<MeetingSegmentEvent>('meeting:segment', upsertMeetingSegment)
+    addListener<MeetingProgress>('meeting:progress', setMeetingProgress)
+    addListener<string>('meeting:error', (message) => {
+      setMeetingError(message)
+      toast(message, 'error')
+    })
+
     addListener<Partial<AppConfig>>('config:patch', (patch) => {
       applyPersistedConfigPatch(patch)
       if (patch.ui_language) {
@@ -109,6 +132,10 @@ export function useTauriEvents() {
     setPipelineError,
     setAccessibilityTrusted,
     setHistory,
+    setMeetingState,
+    upsertMeetingSegment,
+    setMeetingProgress,
+    setMeetingError,
     applyPersistedConfigPatch,
     t,
   ])

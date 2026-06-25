@@ -7,6 +7,7 @@
     "home": "首页",
     "settings": "设置",
     "history": "历史记录",
+    "meetings": "会议",
     "account": "账户",
     "upgrade": "升级",
     "pro": "Pro",
@@ -315,6 +316,43 @@
     "failedToCopy": "复制到剪贴板失败",
     "failedToClear": "清除历史记录失败"
   },
+  "meeting": {
+    "title": "会议",
+    "historyTitle": "历史会议",
+    "idleTitle": "会议录制",
+    "idleHint": "录制长时会议——录制时自动分段，停止时统一转录，存为可查看和导出的原始文本。",
+    "startButton": "开始会议",
+    "stopButton": "停止并保存",
+    "recording": "录制中",
+    "finalizing": "收尾中",
+    "finalizingHint": "正在转录已录制的分段。长会议可能需要稍等。",
+    "autoSegmentHint": "每 {{minutes}} 分钟自动分段",
+    "autoFinalizeHint": "{{hours}} 小时后自动停止",
+    "segmentsTranscribed": "已转录 {{done}}/{{total}} 段",
+    "transcribingProgress": "正在转录 {{done}}/{{total}} 段",
+    "noMeetings": "还没有会议。点上方开始录制。",
+    "refresh": "刷新",
+    "delete": "删除",
+    "deleteConfirm": "确定删除这场会议吗？此操作无法撤销。",
+    "copy": "复制",
+    "copied": "已复制到剪贴板",
+    "exportTxt": "导出 .txt",
+    "exportMd": "导出 .md",
+    "exported": "已导出",
+    "notFound": "未找到会议。",
+    "emptyTranscript": "这场会议没有转录内容。",
+    "failedToStart": "开始会议失败",
+    "failedToStop": "停止会议失败",
+    "failedToLoad": "加载会议失败",
+    "failedToDelete": "删除会议失败",
+    "failedToExport": "导出会议失败",
+    "failedToCopy": "复制到剪贴板失败",
+    "status": {
+      "recording": "录制中",
+      "finalizing": "收尾中",
+      "failed": "失败"
+    }
+  },
   "upgrade": {
     "title": "升级到 Pro",
     "subtitle": "300-800ms 语音识别 + AI 改写。99 种语言。无需 API 密钥。",
@@ -403,7 +441,8 @@
   "common": {
     "save": "保存",
     "saving": "保存中...",
-    "connectionFail": "连接失败"
+    "connectionFail": "连接失败",
+    "close": "关闭"
   },
   "providers": {
     "stt": {
